@@ -1,0 +1,20 @@
+<?php
+namespace App\Services;
+use App\Enums\EventStatus; use App\Models\{Event,EventStatusHistory,EventRegistration}; use App\Notifications\EcoCityNotice; use Illuminate\Support\Facades\DB; use Illuminate\Validation\ValidationException;
+class EventStatusService {
+ public function change(Event $event, EventStatus $to, ?string $comment=null): void {
+  DB::transaction(function()use($event,$to,$comment){$locked=Event::query()->lockForUpdate()->findOrFail($event->id);$from=EventStatus::from($locked->status);
+   if(!$from->allows($to))throw ValidationException::withMessages(['status'=>__('messages.invalid_status_transition',['from'=>$from->label(),'to'=>$to->label()])]);
+   if($from===EventStatus::Open && $to===EventStatus::Draft && $locked->registrations()->exists())throw ValidationException::withMessages(['status'=>'Нельзя вернуть мероприятие в черновик после создания регистраций.']);
+   if($to===EventStatus::Open && $locked->registration_ends_at->isPast())throw ValidationException::withMessages(['status'=>'Окончание регистрации должно быть в будущем.']);
+   if($from===EventStatus::Closed && $to===EventStatus::Open && $locked->starts_at->isPast())throw ValidationException::withMessages(['status'=>'Нельзя открыть регистрацию после начала мероприятия.']);
+   if($to===EventStatus::Completed && $locked->ends_at->isFuture())throw ValidationException::withMessages(['status'=>'Мероприятие ещё не завершилось.']);
+   if($to===EventStatus::Cancelled && mb_strlen(trim((string)$comment))<10)throw ValidationException::withMessages(['cancel_reason'=>'Причина отмены должна содержать не менее 10 символов.']);
+   $locked->status=$to->value;$locked->cancel_reason=$to===EventStatus::Cancelled?$comment:null;$locked->version++;$locked->save();
+   EventStatusHistory::create(['event_id'=>$locked->id,'user_id'=>auth()->id(),'from_status'=>$from->value,'to_status'=>$to->value,'comment'=>$comment]);
+   if($to===EventStatus::Closed){$waiting=EventRegistration::with('team.activeMemberships.user')->where('event_id',$locked->id)->where('status','waitlist')->get();foreach($waiting as $reg){$reg->update(['status'=>'expired']);app(AuditLogger::class)->record('registration.waitlist_expired','event_registration',$reg->id,['status'=>'waitlist'],['status'=>'expired']);$captain=$reg->team->activeMemberships->firstWhere('is_captain',true);$captain?->user?->notify(new EcoCityNotice('Лист ожидания на мероприятие «'.$locked->title.'» закрыт. Регистрация команды не подтверждена.',route('events.show',$locked)));}}
+   if($to===EventStatus::Cancelled){$regs=EventRegistration::with('team.memberships.user')->where('event_id',$locked->id)->whereIn('status',['confirmed','waitlist'])->get();foreach($regs as $reg){$oldRegistrationStatus=$reg->status;foreach($reg->team->memberships->whereNull('left_at') as $m){$m->user->notify(new EcoCityNotice('Мероприятие «'.$locked->title.'» отменено. Причина: '.$comment,route('events.show',$locked)));\Illuminate\Support\Facades\Mail::to($m->user->email)->queue(new \App\Mail\EventCancelledMail($locked,$comment));}$reg->update(['status'=>'cancelled_event','cancel_reason'=>$comment]);app(AuditLogger::class)->record('registration.cancelled_with_event','event_registration',$reg->id,['status'=>$oldRegistrationStatus],['status'=>'cancelled_event','reason'=>$comment]);}}if(in_array($to,[EventStatus::Closed,EventStatus::Completed,EventStatus::Open],true)&&$to!==EventStatus::Cancelled){$notice=match($to){EventStatus::Closed=>'Регистрация на мероприятие «'.$locked->title.'» закрыта.',EventStatus::Completed=>'Мероприятие «'.$locked->title.'» завершено.',default=>'Регистрация на мероприятие «'.$locked->title.'» снова открыта.'};$participants=\App\Models\RegistrationParticipant::with('user')->whereHas('registration',fn($q)=>$q->where('event_id',$locked->id)->where('status','confirmed'))->get();foreach($participants as $participant)$participant->user->notify(new EcoCityNotice($notice,route('events.show',$locked)));}
+   app(AuditLogger::class)->record('event.status_changed','event',$locked->id,['status'=>$from->value],['status'=>$to->value,'comment'=>$comment]);app(StatisticsService::class)->clear();
+  });
+ }
+}

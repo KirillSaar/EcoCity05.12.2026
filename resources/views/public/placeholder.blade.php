@@ -1,0 +1,1 @@
+@extends('layouts.app') @section('title','Раздел EcoCity') @section('content')<section class="section"><div class="wrap"><h1>Раздел в разработке</h1><p>Этот раздел будет доступен после завершения настройки платформы.</p></div></section>@endsection

@@ -1,0 +1,3 @@
+<?php
+namespace App\Enums;
+enum EventStatus:string { case Draft='draft'; case Open='open'; case Closed='closed'; case Completed='completed'; case Cancelled='cancelled'; public function label(): string { return match($this){self::Draft=>'Черновик',self::Open=>'Регистрация открыта',self::Closed=>'Регистрация закрыта',self::Completed=>'Завершено',self::Cancelled=>'Отменено'}; } public function allows(self $to): bool { return in_array($to,match($this){self::Draft=>[self::Open,self::Cancelled],self::Open=>[self::Draft,self::Closed,self::Cancelled],self::Closed=>[self::Open,self::Completed,self::Cancelled],self::Completed=>[],self::Cancelled=>[]},true); } }

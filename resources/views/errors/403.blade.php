@@ -1,0 +1,1 @@
+@extends('layouts.app') @section('title','Доступ запрещён') @section('content')<section class="section center"><div class="wrap"><h1>403 — Доступ запрещён</h1><p>У вас недостаточно прав для просмотра этой страницы.</p><a class="btn" href="/">На главную</a></div></section>@endsection
