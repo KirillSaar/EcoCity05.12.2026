@@ -1,1 +1,4 @@
-@extends('layouts.app') @section('title','Страница не найдена') @section('content')<section class="section center"><div class="wrap"><h1>404 — Страница не найдена</h1><p>{{ $exception->getMessage() ?: 'Запрошенная страница не существует или недоступна.' }}</p><a class="btn" href="/">На главную</a></div></section>@endsection
+@php
+    $msg = isset($exception) ? $exception->getMessage() : '';
+@endphp
+@include('errors.layout', ['code' => '404', 'heading' => 'Страница не найдена', 'text' => $msg !== '' ? $msg : 'Запрошенная страница не существует или недоступна.'])
